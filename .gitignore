@@ -1,0 +1,9 @@
+# Vercel
+.vercel
+.env.local
+
+# Mac
+.DS_Store
+
+# Sample/client data files — keep these local only
+*.csv
