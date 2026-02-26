@@ -1,5 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
-    // --- Elements ---
+
+    // ── Elements ──
     const dropZone = document.getElementById("drop-zone");
     const fileInput = document.getElementById("csv-file");
     const uploadSection = document.getElementById("upload-section");
@@ -7,13 +8,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const mappingContainer = document.getElementById("mapping-container");
     const exportBtn = document.getElementById("export-btn");
     const resetBtn = document.getElementById("reset-btn");
+    const fileInfoEl = document.getElementById("file-info");
+    const stepsRow = document.getElementById("steps-row");
 
-    // --- State ---
+    // ── State ──
     let parsedData = [];
     let fileHeaders = [];
-    let inputFileName = "formatted_contacts.csv";
+    let exportFileName = "formatted_contacts.csv";
 
-    // Required required fields exactly as seen in the GHL Sample File
+    // GHL required output columns (matches the GHL sample file exactly)
     const GHL_FIELDS = [
         "Phone",
         "Email",
@@ -27,7 +30,7 @@ document.addEventListener("DOMContentLoaded", () => {
         "Tags"
     ];
 
-    // --- Event Listeners for Upload ---
+    // ── Drag & Drop / File Picker ──
     dropZone.addEventListener("click", () => fileInput.click());
 
     dropZone.addEventListener("dragover", (e) => {
@@ -35,63 +38,57 @@ document.addEventListener("DOMContentLoaded", () => {
         dropZone.classList.add("dragover");
     });
 
-    dropZone.addEventListener("dragleave", () => {
-        dropZone.classList.remove("dragover");
-    });
+    ["dragleave", "dragend"].forEach(evt =>
+        dropZone.addEventListener(evt, () => dropZone.classList.remove("dragover"))
+    );
 
     dropZone.addEventListener("drop", (e) => {
         e.preventDefault();
         dropZone.classList.remove("dragover");
-        if (e.dataTransfer.files.length) {
-            handleFile(e.dataTransfer.files[0]);
-        }
+        const file = e.dataTransfer.files[0];
+        if (file) handleFile(file);
     });
 
     fileInput.addEventListener("change", (e) => {
-        if (e.target.files.length) {
-            handleFile(e.target.files[0]);
-        }
+        if (e.target.files[0]) handleFile(e.target.files[0]);
     });
 
-    resetBtn.addEventListener("click", () => {
-        parsedData = [];
-        fileHeaders = [];
-        fileInput.value = "";
-        uploadSection.classList.remove("hidden");
-        mappingSection.classList.add("hidden");
-    });
-
+    resetBtn.addEventListener("click", reset);
     exportBtn.addEventListener("click", exportData);
 
-    // --- Core Functions ---
+    // ── Core logic ──
+
     function handleFile(file) {
-        if (!file.name.endsWith(".csv")) {
-            alert("Please upload a valid CSV file.");
+        if (!file.name.toLowerCase().endsWith(".csv")) {
+            showError("Please upload a .csv file.");
             return;
         }
 
-        inputFileName = file.name.replace(".csv", "_GHL_Formatted.csv");
+        exportFileName = file.name.replace(/\.csv$/i, "_GHL_Formatted.csv");
 
         Papa.parse(file, {
             header: true,
             skipEmptyLines: true,
-            complete: function(results) {
-                if(results.errors.length && !results.data.length) {
-                    alert("Error parsing CSV. Please check the file format.");
-                    console.error(results.errors);
+            complete: (results) => {
+                if (!results.data.length) {
+                    showError("The CSV appears to be empty.");
                     return;
                 }
-                
+
                 parsedData = results.data;
                 fileHeaders = results.meta.fields || [];
 
-                if (fileHeaders.length === 0) {
-                    alert("No columns found in the CSV.");
+                if (!fileHeaders.length) {
+                    showError("No columns detected in this file.");
                     return;
                 }
 
+                // Show file metadata
+                fileInfoEl.textContent = `${parsedData.length.toLocaleString()} rows · ${fileHeaders.length} columns`;
+
                 generateMappingUI();
-            }
+            },
+            error: () => showError("Failed to parse the CSV. Please check the file.")
         });
     }
 
@@ -102,123 +99,148 @@ document.addEventListener("DOMContentLoaded", () => {
             const row = document.createElement("div");
             row.className = "mapping-row";
 
-            // Left side: GHL Target Field
+            // Left: GHL target label
             const ghlDiv = document.createElement("div");
             ghlDiv.className = "ghl-field";
-            
-            // Add an icon or just styled text
-            ghlDiv.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg> <span>${ghlField}</span>`;
+            ghlDiv.innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                <span>${ghlField}</span>`;
 
-            // Arrow separator
+            // Arrow
             const sepDiv = document.createElement("div");
             sepDiv.className = "mapping-separator";
-            sepDiv.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
+            sepDiv.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
 
-            // Right side: CSV Source Dropdown
+            // Right: CSV column dropdown
             const csvDiv = document.createElement("div");
             csvDiv.className = "csv-field";
-            
+
             const select = document.createElement("select");
             select.dataset.ghlRef = ghlField;
-            
-            const defaultOption = document.createElement("option");
-            defaultOption.value = "";
-            defaultOption.textContent = "-- Map to column --";
-            select.appendChild(defaultOption);
+
+            const defaultOpt = document.createElement("option");
+            defaultOpt.value = "";
+            defaultOpt.textContent = "— Not mapped —";
+            select.appendChild(defaultOpt);
 
             fileHeaders.forEach(header => {
-                const option = document.createElement("option");
-                option.value = header;
-                option.textContent = header;
-                select.appendChild(option);
+                const opt = document.createElement("option");
+                opt.value = header;
+                opt.textContent = header;
+                select.appendChild(opt);
             });
 
-            // Smart auto-mapping heuristic
             const autoMatch = findBestMatch(ghlField, fileHeaders);
             if (autoMatch) {
                 select.value = autoMatch;
-                select.style.borderColor = "rgba(59, 130, 246, 0.5)"; // highlight mapped
+                select.classList.add("matched");
             } else {
-                 select.style.borderColor = "rgba(239, 68, 68, 0.5)"; // highlight unmapped
+                select.classList.add("unmatched");
             }
 
-            // Update styling on change
             select.addEventListener("change", (e) => {
-                if (e.target.value === "") {
-                    e.target.style.borderColor = "rgba(239, 68, 68, 0.5)";
-                } else {
-                    e.target.style.borderColor = "rgba(59, 130, 246, 0.5)";
-                }
+                e.target.classList.remove("matched", "unmatched");
+                e.target.classList.add(e.target.value ? "matched" : "unmatched");
             });
 
             csvDiv.appendChild(select);
-
-            row.appendChild(ghlDiv);
-            row.appendChild(sepDiv);
-            row.appendChild(csvDiv);
-            
+            row.append(ghlDiv, sepDiv, csvDiv);
             mappingContainer.appendChild(row);
         });
 
-        // Toggle sections
+        // Transition screens
         uploadSection.classList.add("hidden");
+        stepsRow && stepsRow.classList.add("hidden");
         mappingSection.classList.remove("hidden");
     }
 
     function findBestMatch(ghlField, headers) {
-        const targetClean = ghlField.toLowerCase().replace(/[^a-z0-9]/g, "");
-        
-        for (let header of headers) {
-            const headerClean = header.toLowerCase().replace(/[^a-z0-9]/g, "");
-            
-            // Exact match
-            if (targetClean === headerClean) return header;
-            
-            // Common variations
-            if (targetClean === "firstname" && headerClean.includes("first")) return header;
-            if (targetClean === "lastname" && headerClean.includes("last")) return header;
-            if (targetClean === "phone" && (headerClean.includes("phone") || headerClean.includes("mobile"))) return header;
-            if (targetClean === "email" && headerClean.includes("mail")) return header;
-            if (targetClean === "notes" && headerClean.includes("comment")) return header;
+        const clean = s => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const target = clean(ghlField);
+
+        // Exact
+        const exact = headers.find(h => clean(h) === target);
+        if (exact) return exact;
+
+        // Fuzzy keyword rules
+        const rules = {
+            "firstname": h => h.includes("first"),
+            "lastname": h => h.includes("last") || h.includes("surname"),
+            "phone": h => h.includes("phone") || h.includes("mobile") || h.includes("number"),
+            "email": h => h.includes("email") || h.includes("mail"),
+            "notes": h => h.includes("note") || h.includes("comment") || h.includes("question"),
+            "tags": h => h.includes("tag"),
+            "businessname": h => h.includes("business") || h.includes("company") || h.includes("org"),
+            "source": h => h.includes("source") || h.includes("origin") || h.includes("referral"),
+            "additionalemails": h => h.includes("additional") && h.includes("email"),
+            "additionalphones": h => h.includes("additional") && (h.includes("phone") || h.includes("mobile")),
+        };
+
+        const rule = rules[target];
+        if (rule) {
+            const match = headers.find(h => rule(clean(h)));
+            if (match) return match;
         }
+
         return null;
     }
 
     function exportData() {
-        const selects = document.querySelectorAll("#mapping-container select");
-        const mapConfig = {}; // e.g. { "First Name": "First_Name_In_CSV" }
-        
-        selects.forEach(select => {
-            const ghlField = select.dataset.ghlRef;
-            const mappedHeader = select.value;
-            mapConfig[ghlField] = mappedHeader; // can be empty string
+        const selects = mappingContainer.querySelectorAll("select");
+        const fieldMap = {};
+        selects.forEach(s => {
+            fieldMap[s.dataset.ghlRef] = s.value;
         });
 
-        // Build new dataset
-        const formattedData = parsedData.map(row => {
+        // Normalise phone numbers to +61 format (Australian)
+        const normalisePhone = (raw) => {
+            if (!raw) return "";
+            // Strip whitespace, dashes, brackets
+            let p = raw.replace(/[\s\-().]/g, "");
+            // Remove leading zeros: 04xx → +614xx
+            if (/^0[0-9]/.test(p)) p = "+61" + p.slice(1);
+            // Prefix 61 without + 
+            if (/^61[0-9]/.test(p)) p = "+" + p;
+            return p;
+        };
+
+        const formatted = parsedData.map(row => {
             const newRow = {};
-            GHL_FIELDS.forEach(ghlField => {
-                const sourceField = mapConfig[ghlField];
-                newRow[ghlField] = sourceField ? (row[sourceField] || "") : "";
+            GHL_FIELDS.forEach(field => {
+                const src = fieldMap[field];
+                let val = src ? (row[src] || "").trim() : "";
+
+                // Clean phone fields
+                if (field === "Phone" || field === "Additional Phones") {
+                    val = normalisePhone(val);
+                }
+
+                newRow[field] = val;
             });
             return newRow;
         });
 
-        // Convert back to CSV
-        const csvString = Papa.unparse(formattedData);
-
-        // Download trigger
-        const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+        const csv = Papa.unparse(formatted);
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
-        
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = inputFileName;
-        a.style.display = "none";
-        document.body.appendChild(a);
+        const a = Object.assign(document.createElement("a"), {
+            href: url, download: exportFileName, style: "display:none"
+        });
+        document.body.append(a);
         a.click();
-        
-        document.body.removeChild(a);
+        a.remove();
         URL.revokeObjectURL(url);
+    }
+
+    function reset() {
+        parsedData = []; fileHeaders = [];
+        fileInput.value = "";
+        mappingSection.classList.add("hidden");
+        uploadSection.classList.remove("hidden");
+        stepsRow && stepsRow.classList.remove("hidden");
+    }
+
+    function showError(msg) {
+        alert(`⚠️ ${msg}`);
     }
 });
